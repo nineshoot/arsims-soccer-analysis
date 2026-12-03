@@ -33,7 +33,7 @@ The same system carries the aggregate sheets — hit rate, calibration:
 |-|-|
 |**Dixon-Coles + time decay**, not just Poisson|Corrects Poisson's known under-count of low-scoring draws; recent form weighted heavier.|
 |**Benchmark vs closing odds**|The honest test isn't "% correct" — it's whether the model tracks the market. Closing odds are the sharpest public probability.|
-|**`predictions_log.csv` written *before* kickoff**|The one file that makes the whole thing trustworthy: no hindsight, real calibration. Each row records its `kickoff_utc`; only matches that haven't kicked off are predicted, and a settled row is final — no later prediction may replace it. Early runs broke both rules (fixtures.csv lists matches for a while after they're played); any row logged at or after kickoff carries `post_match = True` and is left out of every hit rate and calibration curve rather than deleted. Judged by kickoff, not date — a Friday 19:00 game predicted at 22:36 the same evening is post-match.|
+|**`predictions_log.csv` written *before* kickoff**|The one file that makes the whole thing trustworthy: no hindsight, real calibration. Each row records its `kickoff_utc`; only matches that haven't kicked off are predicted, and a settled row is final — no later prediction may replace it. Early runs broke both rules (fixtures.csv lists matches for a while after they're played); any row logged at or after kickoff carries `post_match = True` and is left out of every hit rate and calibration curve rather than deleted. Judged by kickoff, not date — a Friday 19:00 game predicted at 22:36 the same evening is post-match. And judged at settle time, against the *real* kickoff from the result: a row is matched to its result by home/away pairing within the season, then takes the real date and kickoff, so a prediction filed under openfootball's provisional schedule can't count if it was really made after the match started.|
 |**GitHub Actions cron = the "automation"**|No Dataiku, no server, no bill. The green run-history *is* the automation.|
 |**Static PNGs (Plotly + Playwright)**|Drop straight into a video-editing pipeline — no dashboard to host, no server to run.|
 |**Charts drawn in the page, not by kaleido**|kaleido 0.2.x shares one subprocess across exports; when it wedges, every later export blocks forever (a CI run sat 25 minutes on one step). Playwright's Chromium is already open for the screenshot, so plotly.js draws the charts there — one browser, one less dependency.|
@@ -128,7 +128,7 @@ python -m src.viz /tmp/preview   # writes sheet_match.png + sheet_scoreboard.png
 
 Push to GitHub — `.github/workflows/predict.yml` already schedules:
 
-* **06:00 and 18:00 UTC, every day** — settle any finished matches, then
+* **06:17 and 18:17 UTC, every day** — settle any finished matches, then
   predict every fixture that hasn't kicked off + render sheets
 
 Twice a day because football-data.co.uk publishes a weekend's fixtures

@@ -2,12 +2,12 @@ name: scheduled-predictions
 
 on:
   schedule:
-    # Times are UTC; GitHub often starts scheduled runs hours late. Twice a
-    # day because football-data.co.uk publishes a weekend's fixtures only a
-    # day or so ahead - a once-a-week run never sees them, and every
-    # Friday-to-Sunday match went unpredicted from October onwards.
-    - cron: "0 6 * * *"
-    - cron: "0 18 * * *"
+    # Times are UTC. Twice a day because football-data.co.uk publishes a
+    # weekend's fixtures only a day or so ahead. Off the hour because GitHub
+    # queues scheduled runs worst at :00 - at 06:00/18:00 two in twelve were
+    # dropped and the rest started 5-14 hours late.
+    - cron: "17 6 * * *"
+    - cron: "17 18 * * *"
   workflow_dispatch:          # let you run it by hand from the Actions tab
 
 permissions:
@@ -21,9 +21,9 @@ jobs:
   run:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
           cache: pip

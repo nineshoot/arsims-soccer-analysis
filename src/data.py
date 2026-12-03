@@ -167,6 +167,13 @@ def results(code: str, seasons: list[str]) -> pd.DataFrame:
     # never mixed in one call, so the flag alone picks the right reading.
     df["date"] = pd.to_datetime(df["date"], dayfirst=not _used_fallback.get(code),
                                 errors="coerce")
+    # the real kickoff, which settling uses to judge whether a forecast was
+    # made in time; football-data lists UK time, openfootball league-local
+    fallback = _used_fallback.get(code)
+    time_col = "time" if fallback else "Time"
+    time = df[time_col] if time_col in df else pd.Series(pd.NA, index=df.index)
+    df["kickoff_utc"] = _kickoff(df["date"], time,
+                                 _OF[code][1] if fallback else "Europe/London")
     df = df.dropna(subset=["date", "goals_home", "goals_away",
                            "team_home", "team_away"])
     df["goals_home"] = df["goals_home"].astype(int)
@@ -249,6 +256,13 @@ def _name_map(of_played: pd.DataFrame, fd_played: pd.DataFrame) -> dict[str, str
     return {of: fd for of, fd in m.items() if claimed[fd] == 1}
 
 
+def name_map(code: str, season: str) -> dict[str, str]:
+    """openfootball -> football-data team names for one league season."""
+    of = _of_matches(code, season)
+    fd = _get_csv(SEASON_URL.format(season=season, code=code)).rename(columns=_RENAME)
+    return _name_map(_played(of, dayfirst=False), _played(fd, dayfirst=True))
+
+
 def fixtures(code: str, season: str) -> pd.DataFrame:
     """Upcoming fixtures for one league, with pre-match odds where there are any.
 
@@ -271,10 +285,8 @@ def fixtures(code: str, season: str) -> pd.DataFrame:
         print(f"  [warn] {code} fixtures.csv: {e}")
         fd = pd.DataFrame(columns=FIXTURE_COLS)
     try:
-        of = _of_matches(code, season)
-        fd_season = _get_csv(SEASON_URL.format(season=season, code=code)).rename(columns=_RENAME)
-        names = _name_map(_played(of, dayfirst=False), _played(fd_season, dayfirst=True))
-        sched = _of_window(code, of)
+        names = name_map(code, season)
+        sched = _of_window(code, _of_matches(code, season))
         known = sched["team_home"].isin(names) & sched["team_away"].isin(names)
         if not known.all():
             print(f"  [warn] {code}: {int((~known).sum())} openfootball fixtures "
