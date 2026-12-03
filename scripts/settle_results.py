@@ -23,31 +23,31 @@ def main() -> None:
         return
 
     log = pd.read_csv(log_path)
-    unsettled = log[log["result"].isna()]
-    if unsettled.empty:
+    if log["result"].notna().all():
         print("all predictions already settled.")
     else:
-        # pull recent results for every league we track
-        played = []
+        # a pairing identifies the match within one season, so settle against
+        # the current season only - and only rows dated inside it
+        season = cfg["train_seasons"][-1]
+        bounds = (pd.Timestamp(f"20{season[:2]}-07-01"), pd.Timestamp(f"20{season[2:]}-06-30"))
+        before = int(log["result"].notna().sum())
         for lg in cfg["leagues"]:
             try:
-                r = data.results(lg["code"], cfg["train_seasons"][-1:])
-                played.append(r[["date", "team_home", "team_away",
-                                 "goals_home", "goals_away", "result"]])
+                played = data.results(lg["code"], [season])
             except Exception as e:
                 print(f"  [warn] {lg['name']}: {e}")
-        if played:
-            played = pd.concat(played, ignore_index=True)
-            played["date"] = pd.to_datetime(played["date"]).dt.date.astype(str)
-
-            log = log.merge(played, on=logger.KEY, how="left", suffixes=("", "_actual"))
-            for col in ["goals_home", "goals_away", "result"]:
-                log[col] = log[col].fillna(log[f"{col}_actual"])
-                log = log.drop(columns=[f"{col}_actual"])
-
-            log.to_csv(log_path, index=False)
-            now_settled = log["result"].notna().sum()
-            print(f"settled. {now_settled} rows now have results.")
+                continue
+            try:
+                names = data.name_map(lg["code"], season)
+            except Exception as e:
+                # rows in openfootball spelling wait for a run that can translate them
+                print(f"  [warn] {lg['name']} name map: {e}")
+                names = {}
+            played = played.replace({"team_home": names, "team_away": names})
+            log = logger.settle(log, played, lg["name"], bounds, names)
+        log[logger.COLUMNS].to_csv(log_path, index=False)
+        now = int(log["result"].notna().sum())
+        print(f"settled. {now} rows now have results (+{now - before}).")
 
     # win count / win rate — the on-screen number, separate from calibration
     acc = stats.compute_accuracy(str(log_path))

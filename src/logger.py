@@ -74,6 +74,55 @@ def scorable(log_path: str) -> tuple[pd.DataFrame, int] | None:
     return None if scored.empty else (scored, len(settled) - len(scored))
 
 
+def settle(log: pd.DataFrame, played: pd.DataFrame, league: str,
+           season: tuple[pd.Timestamp, pd.Timestamp],
+           names: dict[str, str]) -> pd.DataFrame:
+    """Fill in results for one league's unsettled rows, matched on home/away pair.
+
+    A pairing is one match per league season, so it finds the match even when
+    the row was logged under the wrong date (openfootball's provisional
+    schedule) or under openfootball's spelling (`names` translates it). The
+    row then takes the real date and kickoff from the result, and post_match
+    is judged against that real kickoff: whatever was believed when the
+    prediction was made, one logged after the match started is never scored.
+    """
+    log = log.copy()
+    for c in ("date", "kickoff_utc", "team_home", "team_away", "result"):
+        log[c] = log[c].astype(object)
+    day = pd.to_datetime(log["date"])
+    mine = (log["league"] == league) & day.between(*season)
+    # a match that already has a settled row is scored once, not twice
+    done = {(names.get(h, h), names.get(a, a))
+            for h, a in log.loc[mine & log["result"].notna(), ["team_home", "team_away"]].values}
+    res = played.drop_duplicates(subset=["team_home", "team_away"], keep="last") \
+                .set_index(["team_home", "team_away"])
+    for i in log.index[mine & log["result"].isna()]:
+        pair = (names.get(log.at[i, "team_home"], log.at[i, "team_home"]),
+                names.get(log.at[i, "team_away"], log.at[i, "team_away"]))
+        if pair in done or pair not in res.index:
+            continue
+        r = res.loc[pair]
+        log.at[i, "team_home"], log.at[i, "team_away"] = pair
+        log.at[i, "date"] = r["date"].strftime("%Y-%m-%d")
+        if pd.notna(r["kickoff_utc"]):
+            log.at[i, "kickoff_utc"] = r["kickoff_utc"].isoformat()
+        log.at[i, "goals_home"], log.at[i, "goals_away"] = r["goals_home"], r["goals_away"]
+        log.at[i, "result"] = r["result"]
+        done.add(pair)
+    # An unsettled row whose match already settled under a later prediction
+    # is a superseded forecast - append() replaces those itself, but rows
+    # spelled the openfootball way slipped past it. Drop them the same way.
+    settled_at = {(names.get(h, h), names.get(a, a)): t for h, a, t in
+                  log.loc[mine & log["result"].notna(), ["team_home", "team_away", "logged_at"]].values}
+    superseded = [i for i in log.index[mine & log["result"].isna()]
+                  if (k := (names.get(log.at[i, "team_home"], log.at[i, "team_home"]),
+                            names.get(log.at[i, "team_away"], log.at[i, "team_away"]))) in settled_at
+                  and pd.Timestamp(settled_at[k]) > pd.Timestamp(log.at[i, "logged_at"])]
+    log = log.drop(index=superseded)
+    log["post_match"] = post_match(log)
+    return log
+
+
 def append(rows: list[dict], log_path: str) -> None:
     new = pd.DataFrame(rows)
     new["logged_at"] = pd.Timestamp.utcnow().isoformat()
